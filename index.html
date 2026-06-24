@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Windfeel Properties — Interactive Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+  :root {
+    --ink: #1a2b3c;
+    --brass: #c0843d;
+    --brass-dk: #a06d2c;
+    --paper: #f7f4ee;
+    --slate: #6b7785;
+    --line: #e3ddd2;
+    --available: #2e8b6f;
+    --pending: #d99a2b;
+    --leased: #a8504a;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; font-family: "Segoe UI", -apple-system, system-ui, sans-serif; color: var(--ink); }
+  body { display: flex; flex-direction: column; background: var(--paper); }
+
+  header {
+    background: var(--ink);
+    color: var(--paper);
+    padding: 16px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+    z-index: 1000;
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand h1 { font-size: 21px; font-weight: 700; letter-spacing: 0.5px; }
+  .brand span { font-size: 12px; color: var(--brass); text-transform: uppercase; letter-spacing: 2px; }
+  .legend { display: flex; gap: 16px; font-size: 12.5px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .dot-a { background: var(--available); }
+  .dot-p { background: var(--pending); }
+  .dot-l { background: var(--leased); }
+
+  .layout { flex: 1; display: flex; min-height: 0; }
+  #map { flex: 1; min-height: 0; }
+
+  .sidebar {
+    width: 320px;
+    background: #fff;
+    border-left: 1px solid var(--line);
+    overflow-y: auto;
+    padding: 18px;
+  }
+  .sidebar h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--slate); margin-bottom: 14px; }
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 12px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    background: #fff;
+  }
+  .card:hover { border-color: var(--brass); box-shadow: 0 4px 14px rgba(192,132,61,0.12); transform: translateY(-1px); }
+  .card .addr { font-weight: 600; font-size: 14.5px; margin-bottom: 4px; }
+  .card .meta { font-size: 12.5px; color: var(--slate); margin-bottom: 8px; }
+  .card .price { font-size: 16px; font-weight: 700; color: var(--brass-dk); }
+  .tag {
+    display: inline-block; font-size: 10.5px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.5px; padding: 3px 9px; border-radius: 20px; color: #fff; margin-bottom: 8px;
+  }
+  .tag.available { background: var(--available); }
+  .tag.pending { background: var(--pending); }
+  .tag.leased { background: var(--leased); }
+
+  /* Popup styling */
+  .leaflet-popup-content-wrapper { border-radius: 12px; padding: 0; overflow: hidden; }
+  .leaflet-popup-content { margin: 0; width: 260px !important; }
+  .pop-img { width: 100%; height: 130px; object-fit: cover; display: block; }
+  .pop-body { padding: 13px 15px 15px; }
+  .pop-body .tag { margin-bottom: 7px; }
+  .pop-addr { font-size: 15px; font-weight: 700; margin-bottom: 3px; line-height: 1.3; }
+  .pop-meta { font-size: 12.5px; color: var(--slate); margin-bottom: 9px; }
+  .pop-price { font-size: 18px; font-weight: 700; color: var(--brass-dk); margin-bottom: 10px; }
+  .pop-specs { display: flex; gap: 14px; font-size: 12.5px; color: var(--ink); margin-bottom: 11px; border-top: 1px solid var(--line); padding-top: 9px; }
+  .pop-specs b { display: block; font-size: 15px; }
+  .pop-contact { font-size: 12px; color: var(--slate); border-top: 1px solid var(--line); padding-top: 9px; }
+  .pop-contact a { color: var(--brass-dk); text-decoration: none; font-weight: 600; }
+
+  @media (max-width: 760px) {
+    .sidebar { display: none; }
+    .legend { font-size: 11px; gap: 11px; }
+    .brand h1 { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Windfeel Properties</h1>
+    <span>New Orleans, LA</span>
+  </div>
+  <div class="legend">
+    <span><i class="dot-a"></i>Available</span>
+    <span><i class="dot-p"></i>Pending</span>
+    <span><i class="dot-l"></i>Leased</span>
+  </div>
+</header>
+
+<div class="layout">
+  <div id="map"></div>
+  <aside class="sidebar">
+    <h2>Listings · <span id="count"></span></h2>
+    <div id="cards"></div>
+  </aside>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ── Sample property data (demo) — real New Orleans neighborhoods ──
+const properties = [
+  { id:1, addr:"1428 Esplanade Ave", area:"Esplanade Ridge", lat:29.9712, lng:-90.0712,
+    status:"available", price:"$2,850 / mo", type:"Rental", beds:3, baths:2, sqft:1850,
+    contact:"Marie Boudreaux", phone:"(504) 555-0142",
+    img:"https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=400&h=260&fit=crop" },
+  { id:2, addr:"732 Royal St", area:"French Quarter", lat:29.9583, lng:-90.0648,
+    status:"available", price:"$649,000", type:"For Sale", beds:2, baths:2, sqft:1420,
+    contact:"James Thibodeaux", phone:"(504) 555-0173",
+    img:"https://images.unsplash.com/photo-1570129477492-45c003edd2be?w=400&h=260&fit=crop" },
+  { id:3, addr:"2916 Magazine St", area:"Garden District", lat:29.9252, lng:-90.0848,
+    status:"pending", price:"$1,200,000", type:"For Sale", beds:4, baths:3, sqft:3200,
+    contact:"Marie Boudreaux", phone:"(504) 555-0142",
+    img:"https://images.unsplash.com/photo-1605276374104-dee2a0ed3cd6?w=400&h=260&fit=crop" },
+  { id:4, addr:"518 Frenchmen St", area:"Marigny", lat:29.9637, lng:-90.0578,
+    status:"available", price:"$2,100 / mo", type:"Rental", beds:2, baths:1, sqft:1100,
+    contact:"James Thibodeaux", phone:"(504) 555-0173",
+    img:"https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=400&h=260&fit=crop" },
+  { id:5, addr:"4521 St Charles Ave", area:"Uptown", lat:29.9215, lng:-90.1138,
+    status:"leased", price:"$3,400 / mo", type:"Rental", beds:4, baths:3, sqft:2600,
+    contact:"Marie Boudreaux", phone:"(504) 555-0142",
+    img:"https://images.unsplash.com/photo-1564013799919-ab600027ffc6?w=400&h=260&fit=crop" },
+  { id:6, addr:"1031 Bourbon St", area:"French Quarter", lat:29.9605, lng:-90.0635,
+    status:"available", price:"$875,000", type:"For Sale", beds:3, baths:2, sqft:1950,
+    contact:"James Thibodeaux", phone:"(504) 555-0173",
+    img:"https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=400&h=260&fit=crop" },
+  { id:7, addr:"3215 Burgundy St", area:"Bywater", lat:29.9648, lng:-90.0398,
+    status:"available", price:"$1,650 / mo", type:"Rental", beds:1, baths:1, sqft:780,
+    contact:"Marie Boudreaux", phone:"(504) 555-0142",
+    img:"https://images.unsplash.com/photo-1576941089067-2de3c901e126?w=400&h=260&fit=crop" },
+  { id:8, addr:"627 Octavia St", area:"Uptown", lat:29.9278, lng:-90.1042,
+    status:"pending", price:"$540,000", type:"For Sale", beds:3, baths:2, sqft:1680,
+    contact:"James Thibodeaux", phone:"(504) 555-0173",
+    img:"https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=400&h=260&fit=crop" },
+];
+
+const map = L.map('map', { zoomControl: true }).setView([29.952, -90.075], 13);
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© OpenStreetMap, © CARTO', maxZoom: 19
+}).addTo(map);
+
+const colors = { available:'#2e8b6f', pending:'#d99a2b', leased:'#a8504a' };
+const markers = {};
+
+function popupHtml(p) {
+  return `
+    <img class="pop-img" src="${p.img}" alt="${p.addr}">
+    <div class="pop-body">
+      <span class="tag ${p.status}">${p.status}</span>
+      <div class="pop-addr">${p.addr}</div>
+      <div class="pop-meta">${p.area} · ${p.type}</div>
+      <div class="pop-price">${p.price}</div>
+      <div class="pop-specs">
+        <div><b>${p.beds}</b> beds</div>
+        <div><b>${p.baths}</b> baths</div>
+        <div><b>${p.sqft.toLocaleString()}</b> sqft</div>
+      </div>
+      <div class="pop-contact">
+        Listing agent: <b>${p.contact}</b><br>
+        <a href="tel:${p.phone.replace(/[^0-9]/g,'')}">${p.phone}</a>
+      </div>
+    </div>`;
+}
+
+properties.forEach(p => {
+  const m = L.circleMarker([p.lat, p.lng], {
+    radius: 10, fillColor: colors[p.status], color: '#fff',
+    weight: 2.5, fillOpacity: 0.95
+  }).addTo(map);
+  m.bindPopup(popupHtml(p), { closeButton: true });
+  markers[p.id] = m;
+});
+
+// Sidebar listing cards
+const cardsEl = document.getElementById('cards');
+document.getElementById('count').textContent = properties.length;
+properties.forEach(p => {
+  const c = document.createElement('div');
+  c.className = 'card';
+  c.innerHTML = `
+    <span class="tag ${p.status}">${p.status}</span>
+    <div class="addr">${p.addr}</div>
+    <div class="meta">${p.area} · ${p.beds} bd / ${p.baths} ba · ${p.sqft.toLocaleString()} sqft</div>
+    <div class="price">${p.price}</div>`;
+  c.onclick = () => {
+    map.setView([p.lat, p.lng], 15, { animate: true });
+    markers[p.id].openPopup();
+  };
+  cardsEl.appendChild(c);
+});
+</script>
+</body>
+</html>
